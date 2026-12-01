@@ -716,8 +716,8 @@ const pct = (w, n) => n ? Math.round(w / n * 100) : null;
 const mine = () => S.records.filter(r => r.me && r.opp && (S.me === "ALL" || r.me === S.me));
 const wins = rs => rs.filter(r => r.result === "win").length;
 const byTime = (a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0;
-// 夜ふかしの対戦を前の日にまとめるため、1日の区切りは朝 6 時
-const dayOf = at => { const t = new Date(new Date(at).getTime() - 6 * 36e5); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
+// 1日の区切りは 0 時（カレンダーどおり。2026-12-02 kog さんが朝 6 時から変えた）。録画をまたぐまとまりはチャプターの側で録画ごとに拾う
+const dayOf = at => { const t = new Date(at); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
 const nowLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19);
 const fmtDay = d => { const t = new Date(d + "T00:00:00"); return `${t.getMonth()+1}月${t.getDate()}日（${"日月火水木金土"[t.getDay()]}）`; };
 const fmtDate = at => { const t = new Date(at); return `${t.getFullYear()}/${t.getMonth()+1}/${t.getDate()}`; };
@@ -905,7 +905,7 @@ function renderLog() {
 const hms = sec => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s2 = String(sec % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${s2}` : `${m}:${s2}`; };
 function showChapters(day) {
-  // 録画が日の区切り（朝 6 時）をまたいでも、その録画の試合は全部並べる（YouTube の概要欄と同じ数になるように）
+  // 録画が日の区切り（0 時）をまたいでも、その録画の試合は全部並べる（YouTube の概要欄と同じ数になるように）
   const all = S.records.filter(r => r.rec && r.rec.recStart && r.me && r.opp);
   const starts = new Set(all.filter(r => dayOf(r.at) === day).map(r => r.rec.recStart));
   const recs = all.filter(r => starts.has(r.rec.recStart)).sort(byTime);
