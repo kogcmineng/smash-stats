@@ -286,6 +286,19 @@ pre.chapters{background:var(--surface-2);border-radius:var(--r);padding:12px 16p
 .kpis .last .d{font-size:14px;color:var(--muted);font-weight:600}
 .sec{font-size:13px;font-weight:600;color:var(--muted);margin:16px 0 6px}
 .notes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+/* コメント：試合に付かないコメントと試合のメモを 1 つの一覧に混ぜる。試合のメモにだけ日付と勝ち負け
+   （書いた分だけ伸びる欄。field-sizing が効かないブラウザでは、ふつうの欄のまま中で送る） */
+.notes li{white-space:pre-wrap;line-height:1.6}
+.notes li[data-cid],.notes li[data-mid]{cursor:pointer}
+.notes li[data-cid]:hover,.notes li[data-mid]:hover{box-shadow:inset 0 0 0 1px var(--line)}
+.notes .d .w{color:var(--win)} .notes .d .l{color:var(--lose)}
+.notes li textarea,.composer.field textarea{field-sizing:content;height:auto;resize:none;min-block-size:2lh;max-block-size:20lh;line-height:1.6;width:100%}
+.notes .d + textarea{margin-top:4px}
+.notes li textarea{display:block;border:1px solid var(--line);background:var(--bg);border-radius:var(--r);padding:8px 12px;font:inherit;color:inherit}
+.composer{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
+.composer .btn{align-self:flex-end}
+.sheet h2 select.me-sel{field-sizing:content;max-inline-size:60%;font-size:15px;font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:var(--r);padding:2px 8px;cursor:pointer}
+.sheet h2 select.me-sel:hover{border-color:var(--muted)}
 .notes li{background:var(--surface-2);border-radius:var(--r);padding:8px 12px}
 .notes .d{font-size:12px;color:var(--muted);display:block}
 .stage-bars{display:flex;flex-direction:column;gap:8px}
@@ -701,7 +714,7 @@ html.static #addBtn{display:none}
 <div class="xfer" id="xfer" aria-hidden="true"><div class="xfer-move"><i class="dk"></i><i class="lt"></i></div><div class="xfer-band"><span>NOW LOADING...</span></div></div>
 
 <script>
-const S = { records: [], fighters: [], stages: [], version: null, me: "ALL", tab: "matchups", q: "" };
+const S = { records: [], fighters: [], stages: [], comments: [], drafts: {}, version: null, me: "ALL", tab: "matchups", q: "" };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const FEW = 3; // これより少ない試合数は、色を付けずに控えめに出す
@@ -731,7 +744,7 @@ if (STATIC) document.documentElement.classList.add("static");
 async function load() {
   try {
     const d = await (await fetch(STATIC ? "data.json" : "/api/data", { cache: "no-store" })).json();
-    Object.assign(S, { records: d.records.sort(byTime), fighters: d.fighters, stages: d.stages, version: d.version });
+    Object.assign(S, { records: d.records.sort(byTime), fighters: d.fighters, stages: d.stages, comments: d.comments || [], version: d.version });
     $("#offline").hidden = true;
     const onPc = ["localhost", "127.0.0.1"].includes(location.hostname);
     $("#foot").hidden = !onPc || !d.phoneUrl;
@@ -798,6 +811,8 @@ function oppStats() {
   return m;
 }
 
+// 試合に付かないコメント（自キャラ×相手ごと）がある相手か
+const hasMemo = opp => S.comments.some(c => c.opp === opp && (S.me === "ALL" || c.me === S.me));
 // メモがある相手の印（ノートの形）
 const MEMO_ICON = `<svg class="memo" viewBox="0 0 16 16" aria-label="メモあり" role="img"><path d="M3 2.5h7l3 3v8H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 8h5M5.5 10.8h3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
 
@@ -877,13 +892,14 @@ function nameTag(name) {
 
 function tile(f, s) {
   const t = S.skin === "a" ? -1 : tierOf(s);
+  const memo = (s && s.notes) || hasMemo(f.name);
   const cls = !s ? "none" : s.n < FEW ? "few" : t >= 0 ? "has-face" : "";
   return `<button class="tile ${cls}" data-opp="${esc(f.name)}" style="${tileStyle(s)}" title="${esc(f.name)}">
-    ${t >= 0 ? watermark(t) + face(t) : s && s.notes ? MEMO_ICON : ""}
+    ${t >= 0 ? watermark(t) + face(t) : memo ? MEMO_ICON : ""}
     ${nameTag(f.name)}
     <span class="rt">${!s ? ""
       : s.n < FEW ? `<span class="pct num">${s.w}-${s.n - s.w}</span>`
-      : `<span class="pct num">${pct(s.w, s.n)}<small>%</small></span><span class="wl">${t >= 0 && s.notes ? MEMO_ICON : ""}${s.w}-${s.n - s.w}</span>`}</span>
+      : `<span class="pct num">${pct(s.w, s.n)}<small>%</small></span><span class="wl">${t >= 0 && memo ? MEMO_ICON : ""}${s.w}-${s.n - s.w}</span>`}</span>
   </button>`;
 }
 
@@ -950,7 +966,7 @@ function closeSheet() { $("#sheet").classList.remove("open"); $("#scrim").classL
   let y0 = 0, t0 = 0, dy = 0, on = false;
   const bottomSheet = () => matchMedia("(max-width:699px)").matches;
   sheet.addEventListener("pointerdown", e => {
-    if (!bottomSheet() || !e.target.closest(".grab, .sheet h2")) return;
+    if (!bottomSheet() || !e.target.closest(".grab, .sheet h2") || e.target.closest("select")) return;
     on = true; y0 = e.clientY; t0 = performance.now(); dy = 0;
     sheet.classList.add("dragging"); sheet.setPointerCapture(e.pointerId);
   });
@@ -973,30 +989,85 @@ function closeSheet() { $("#sheet").classList.remove("open"); $("#scrim").classL
 })();
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("show"), 1800); }
 
-function showOpp(name) {
-  const rs = mine().filter(r => r.opp === name);
+// 相手の画面。自キャラは画面の中のプルダウンでも選べる（上の自キャラ選びとは別に、この画面の中だけ）
+function showOpp(name, me = S.me) {
+  S.sheetOpp = name; S.sheetMe = me;
+  const rs = S.records.filter(r => r.me && r.opp === name && (me === "ALL" || r.me === me));
   const w = wins(rs), f = S.fighters.find(x => x.name === name) || { name };
   const recent = rs.slice(-10).reverse();  // 左がいちばん新しい（上のまとめと同じ向き）
   const stg = {};
   rs.forEach(r => { const s = stg[r.stage || "不明"] ||= { n: 0, w: 0 }; s.n++; if (r.result === "win") s.w++; });
-  const notes = rs.filter(r => r.note).reverse();
+  const used = {};
+  S.records.forEach(r => { if (r.me) used[r.me] = (used[r.me] || 0) + 1; });
+  S.comments.forEach(c => { used[c.me] ||= 0; });
+  const meOpts = ["ALL", ...Object.keys(used).sort((a, b) => used[b] - used[a])];
+  // コメント：試合に付かないコメントと試合のメモを新しい順に混ぜる。ALL のときはどの自キャラのものかを添える
+  const items = [
+    ...S.comments.filter(c => c.opp === name && (me === "ALL" || c.me === me)).map(c => ({ ...c, kind: "c" })),
+    ...rs.filter(r => r.note).map(r => ({ id: r.id, me: r.me, at: r.at, text: r.note, result: r.result, kind: "m" })),
+  ].sort((a, b) => byTime(b, a));
+  const head = c => {
+    const bits = [me === "ALL" ? esc(shortOf(c.me)) : "",
+      c.kind === "m" ? `${esc(fmtDate(c.at))}・<span class="${c.result === "win" ? "w" : "l"}">${c.result === "win" ? "WIN" : "LOSE"}</span>` : ""].filter(Boolean);
+    return bits.length ? `<span class="d">${bits.join("・")}</span>` : "";
+  };
+  const li = c => `<li${STATIC ? "" : c.kind === "c" ? ` data-cid="${c.id}"` : ` data-mid="${c.id}"`}>${head(c)}${esc(c.text)}</li>`;
+  const canWrite = !STATIC && me !== "ALL";
   openSheet(`
-    <h2>${S.me === "ALL" ? "" : `<span class="me">${esc(S.me)}</span><span class="x num">VS</span>`}<span>${esc(f.name)}</span></h2>
+    <h2><select class="me-sel" aria-label="自キャラ">${meOpts.map(v => `<option${v === me ? " selected" : ""}>${esc(v)}</option>`).join("")}</select><span class="x num">VS</span><span>${esc(f.name)}</span></h2>
     ${rs.length ? `
     <div class="kpis">
-      ${rs.length >= FEW ? `<div><span class="v num">${pct(w, rs.length)}%</span><span class="k">${S.me === "ALL" ? "通算勝率" : "勝率"}</span></div>` : ""}
+      ${rs.length >= FEW ? `<div><span class="v num">${pct(w, rs.length)}%</span><span class="k">${me === "ALL" ? "通算勝率" : "勝率"}</span></div>` : ""}
       <div><span class="v num"><span class="w">${w}</span>-<span class="l">${rs.length - w}</span></span><span class="k"><span class="w">勝</span>-<span class="l">敗</span></span></div>
       <div class="last"><span class="k">最後に当たった日</span><span class="d">${fmtDate(rs[rs.length - 1].at)}</span></div>
-    </div>
+    </div>` : ""}
+    ${items.length || canWrite ? `<div class="sec">コメント</div>` : ""}
+    ${canWrite ? `<div class="composer field"><textarea id="cNew" aria-label="コメント">${esc(S.drafts[`${me}|${name}`] || "")}</textarea><button type="button" class="btn" id="cAdd">書き込む</button></div>` : ""}
+    ${items.length ? `<ul class="notes">${items.map(li).join("")}</ul>` : ""}
+    ${rs.length ? `
     <div class="sec">最近 ${recent.length} 試合</div>
     <div class="streak" style="justify-content:flex-start">${recent.map((r, i) => `<span class="dot ${r.result}${i === 0 ? " latest" : ""}" title="${esc(fmtDate(r.at))} ${esc(r.stage)}"></span>`).join("")}</div>
     <div class="sec">ステージ</div>
     <div class="stage-bars">${Object.entries(stg).sort((a, b) => b[1].n - a[1].n).map(([s, v]) =>
       `<div class="sb"><span>${esc(s)}</span><span class="track"><span class="fill" style="display:block;width:${v.w / v.n * 100}%"></span></span><span class="n">${v.w}-${v.n - v.w}</span></div>`).join("")}</div>
     ` : ""}
-    ${notes.length ? `<div class="sec">対策メモ</div>
-      <ul class="notes">${notes.map(r => `<li><span class="d">${esc(fmtDate(r.at))}・${esc(shortOf(r.me))}・${r.result === "win" ? "WIN" : "LOSE"}</span>${esc(r.note)}</li>`).join("")}</ul>` : ""}
   `);
+  $("#sheetBody .me-sel").onchange = e => showOpp(name, e.target.value);
+  // 書きかけは、板を閉じても開き直したときに戻る（ページを読み直すまで）
+  if ($("#cNew")) $("#cNew").oninput = e => { S.drafts[`${me}|${name}`] = e.target.value; };
+  const add = $("#cAdd");
+  if (add) add.onclick = async () => {
+    const text = $("#cNew").value.trim();
+    if (!text) return $("#cNew").focus();
+    if (await sendComment("POST", "/api/comments", { me, opp: name, text })) { delete S.drafts[`${me}|${name}`]; showOpp(name, me); }
+  };
+}
+
+async function sendComment(method, url, body) {
+  try {
+    const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) throw 0;
+    const d = await res.json();
+    S.comments = S.comments.filter(c => c.id !== body.id);
+    if (d.comment) S.comments.push(d.comment);
+    S.version = d.version;
+    if (S.tab === "matchups") renderGrid();
+    return true;
+  } catch { toast("保存できませんでした"); return false; }
+}
+// 試合に付かないコメントを押すと、その場で直せる欄になる。離れたら保存（空にすると消える）
+function editComment(li) {
+  const c = S.comments.find(x => x.id === li.dataset.cid);
+  if (!c || li.querySelector("textarea")) return;
+  const d = li.querySelector(".d");
+  li.innerHTML = (d ? d.outerHTML : "") + `<textarea aria-label="コメントを直す">${esc(c.text)}</textarea>`;
+  const ta = li.querySelector("textarea");
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  ta.onblur = async () => {
+    const text = ta.value.trim();
+    if (text !== c.text) await sendComment("PUT", `/api/comments/${c.id}`, { id: c.id, text });
+    if ($("#sheet").classList.contains("open")) showOpp(S.sheetOpp, S.sheetMe);  // 板を閉じて離れたときは開き直さない
+  };
 }
 
 // 見るだけの写しで試合の行を押したとき：その試合を読むだけの板（直す入口は出さない）
@@ -1008,7 +1079,7 @@ function showMatch(r) {
       <div><span class="v">${esc(r.stage || "不明")}</span><span class="k">ステージ</span></div>
       <div class="last"><span class="k">日時</span><span class="d">${esc(fmtDate(r.at))} ${esc(r.at.slice(11, 16))}</span></div>
     </div>
-    ${r.note ? `<div class="sec">対策メモ</div><ul class="notes"><li>${esc(r.note)}</li></ul>` : ""}
+    ${r.note ? `<div class="sec">試合のメモ</div><ul class="notes"><li>${esc(r.note)}</li></ul>` : ""}
     ${r.opp ? `<div class="actions"><button type="button" class="btn" data-opp="${esc(r.opp)}">${esc(r.opp)} との成績</button></div>` : ""}`);
 }
 
@@ -1041,7 +1112,7 @@ function editForm(r) {
         ${field("stage", "fStage", "ステージ", r.id ? r.stage : (r.stage || "終点"))}
         <div class="field"><label for="fAt">日時</label><input id="fAt" type="datetime-local" value="${esc(at)}"></div>
       </div>
-      <div class="field"><label for="fNote">対策メモ</label><textarea id="fNote">${esc(r.note)}</textarea></div>
+      <div class="field"><label for="fNote">試合のメモ</label><textarea id="fNote">${esc(r.note)}</textarea></div>
       <div class="actions">
         ${isNew ? "" : `<button type="button" class="btn danger" id="delBtn">消す</button>`}
         <button type="submit" class="btn">${r.status === "check" ? "これで正しい" : "保存"}</button>
@@ -1118,7 +1189,7 @@ function openPicker(btn) {
 
 /* 操作 */
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-me],[data-tab],[data-opp],[data-id],[data-close],[data-chap],[data-copy]");
+  const t = e.target.closest("[data-me],[data-tab],[data-opp],[data-cid],[data-mid],[data-id],[data-close],[data-chap],[data-copy]");
   if (!t) return;
   if (t.dataset.chap) return showChapters(t.dataset.chap);
   if (t.dataset.copy) { navigator.clipboard?.writeText(t.dataset.copy).then(() => toast("写しました"), () => toast("写せませんでした。文字を長押しして写してください")); return; }
@@ -1126,6 +1197,8 @@ document.addEventListener("click", e => {
   if (t.dataset.me) { S.me = t.dataset.me; try { localStorage.setItem("smash.me", S.me); } catch {} openMe(false); return render(); }
   if (t.dataset.tab) { S.tab = t.dataset.tab; return render(); }
   if (t.dataset.opp) return showOpp(t.dataset.opp);
+  if (t.dataset.cid) return editComment(t);
+  if (t.dataset.mid) return editForm(S.records.find(x => x.id === t.dataset.mid));
   if (t.dataset.id && t.classList.contains("row")) { const r = S.records.find(x => x.id === t.dataset.id); return STATIC ? showMatch(r) : editForm(r); }
 });
 $("#scrim").onclick = closeSheet;
